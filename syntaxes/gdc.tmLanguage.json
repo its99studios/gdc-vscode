@@ -86,19 +86,35 @@
 					}
 				},
 				{
-					"match": "\\\\b(dialogue)\\\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\\\s+(as)\\\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+					"match": "\\\\b(dialogue)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.control.gdc"
 						},
 						"2": {
 							"name": "entity.name.function.gdc"
-						},
-						"3": {
+						}
+					}
+				},
+				{
+					"match": "\\\\b(as)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"captures": {
+						"1": {
 							"name": "keyword.control.gdc"
 						},
-						"4": {
+						"2": {
 							"name": "entity.name.type.gdc"
+						}
+					}
+				},
+				{
+					"match": "\\\\b(switch)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"captures": {
+						"1": {
+							"name": "keyword.control.gdc"
+						},
+						"2": {
+							"name": "entity.name.function.gdc"
 						}
 					}
 				},
