@@ -119,17 +119,6 @@
 					}
 				},
 				{
-					"match": "\\b(switch)\\s+([A-Za-z_][A-Za-z0-9_]*)",
-					"captures": {
-						"1": {
-							"name": "keyword.control.gdc"
-						},
-						"2": {
-							"name": "entity.name.function.gdc"
-						}
-					}
-				},
-				{
 					"match": "\\b(event)\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
