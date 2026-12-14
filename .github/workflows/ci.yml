@@ -39,9 +39,9 @@ jobs:
 
       - name: Verify VSIX contents
         run: |
-          unzip -Z1 gdc-vscode-ci.vsix | grep -q '^extension/out/server.js
-          unzip -Z1 gdc-vscode-ci.vsix | grep -q '^extension/node_modules/vscode-languageclient/'
-          if unzip -Z1 gdc-vscode-ci.vsix | grep -q 'extension/out/language/gdc_parser.test.js'; then
+          unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/out/server.js"
+          unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/node_modules/vscode-languageclient/"
+          if unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/out/language/gdc_parser.test.js"; then
             echo "Parser tests must not ship in the VSIX."
             exit 1
           fi
