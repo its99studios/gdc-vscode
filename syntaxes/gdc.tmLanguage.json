@@ -160,7 +160,7 @@
 			"patterns": [
 				{
 					"name": "constant.language.gdc",
-					"match": "\\\\b(pf|f)\\\\b"
+					"match": "\\b(pf|f)\\b"
 				}
 			]
 		}
