@@ -17,9 +17,10 @@
 	},
 	"main": "./out/extension.js",
 	"scripts": {
-		"compile": "tsc -p ./",
+		"compile": "tsc --noEmit -p ./ && npx --yes esbuild@0.25.12 src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js && npx --yes esbuild@0.25.12 src/server.ts --bundle --platform=node --format=cjs --outfile=out/server.js",
+		"vscode:prepublish": "npm run compile",
 		"watch": "tsc -watch -p ./",
-		"test": "npm run compile && node --test out/language/gdc_parser.test.js"
+		"test": "tsc -p ./ --outDir .test-out && node --test .test-out/language/gdc_parser.test.js"
 	},
 	"contributes": {
 		"languages": [
