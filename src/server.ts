@@ -120,8 +120,8 @@ connection.onHover((params): Hover | null => {
 		dialogue: "Declares a dialogue block.",
 		say: "Displays a line of dialogue.",
 		speaker: "Changes the persistent speaker or overrides the speaker for one line.",
-		autoadvance: "Automatically advances the preceding dialogue line after the specified number of seconds.",
-		wait: "Pauses dialogue execution for the specified number of seconds.",
+		autoadvance: "Automatically advances the preceding dialogue line after a duration in seconds, process frames, or physics frames.",
+		wait: "Pauses dialogue execution for a duration in seconds, process frames, or physics frames.",
 		choice: "Creates a player choice block containing selectable options.",
 		event: "Requests a Godot-side event.",
 		switch: "Switches execution to another dialogue, replacing the current dialogue.",
@@ -275,7 +275,7 @@ connection.onCompletion((params): CompletionItem[] => {
 		suggestions.push(
 			createCompletion(
 				"autoadvance",
-				"Automatically advances the preceding dialogue line after a specified duration."
+				"Automatically advances the preceding dialogue line after a duration in seconds, process frames, or physics frames."
 			)
 		);
 	}
