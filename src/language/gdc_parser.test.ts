@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { GDCParser } from "./gdc_parser";
+import {
+	GDCChoiceSyntax,
+	GDCEndSyntax,
+	GDCSaySyntax,
+	GDCWaitSyntax
+} from "./gdc_syntax";
+
+const validSource = `extends Parent, OtherParent
+character Hero
+
+dialogue introduction as "The Narrator":
+	say "Hello!"
+	autoadvance 0pf
+	wait 0f
+	wait 1.25
+	choice:
+		"Finish":
+			say "Goodbye."
+			end
+	end
+
+dialogue second as Hero:
+	wait 2pf
+	end
+`;
+
+test("parses GDC v2 inheritance and dialogue speaker overrides", () => {
+	const result = GDCParser.parse(validSource);
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
+	assert.deepEqual(result.syntax.parents, ["Parent", "OtherParent"]);
+	assert.equal(result.syntax.character?.identifier, "Hero");
+	assert.equal(result.syntax.dialogues[0].speakerOverride, "The Narrator");
+	assert.equal(result.syntax.dialogues[1].speakerOverride, "Hero");
+});
+
+test("parses seconds, process-frame, and physics-frame waits", () => {
+	const result = GDCParser.parse(validSource);
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
+	const waits = result.syntax.dialogues[0].instructions.filter(
+		instruction => instruction instanceof GDCWaitSyntax
+	) as GDCWaitSyntax[];
+	assert.deepEqual(waits.map(wait => [wait.duration, wait.unit]), [
+		[0, "frames"],
+		[1.25, "seconds"]
+	]);
+	const secondWait = result.syntax.dialogues[1].instructions[0] as GDCWaitSyntax;
+	assert.equal(secondWait.duration, 2);
+	assert.equal(secondWait.unit, "physics_frames");
+});
+
+test("attaches frame-based autoadvance to the preceding say", () => {
+	const result = GDCParser.parse(validSource);
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
+	const say = result.syntax.dialogues[0].instructions[0] as GDCSaySyntax;
+	assert.equal(say.autoAdvance, 0);
+	assert.equal(say.autoAdvanceUnit, "physics_frames");
+});
+
+test("preserves nested end instructions inside choice options", () => {
+	const result = GDCParser.parse(validSource);
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
+	const dialogue = result.syntax.dialogues[0];
+	const choice = dialogue.instructions.find(
+		instruction => instruction instanceof GDCChoiceSyntax
+	) as GDCChoiceSyntax;
+	assert.ok(choice.options[0].instructions.some(instruction => instruction instanceof GDCEndSyntax));
+	assert.ok(dialogue.instructions.at(-1) instanceof GDCEndSyntax);
+});
+
+test("rejects fractional frame durations", () => {
+	const result = GDCParser.parse(`character Hero
+dialogue intro:
+	wait 1.5f
+	end
+`);
+	assert.equal(result.successful, false);
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("whole number")));
+});
+
+test("rejects unsupported wait suffixes", () => {
+	const result = GDCParser.parse(`character Hero
+dialogue intro:
+	wait 1ms
+	end
+`);
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("Supported wait suffixes")));
+});
+
+test("rejects spaces used for indentation", () => {
+	const result = GDCParser.parse("character Hero\ndialogue intro:\n    wait 1\n\tend\n");
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("tabs, not spaces")));
+});
+
+test("rejects duplicate and self-referential parents", () => {
+	const result = GDCParser.parse(`extends Hero, Parent, Parent
+character Hero
+dialogue intro:
+	say "Hello"
+	end
+`);
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("listed more than once")));
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("cannot extend itself")));
+});
+
+test("requires a dialogue-level end instruction", () => {
+	const result = GDCParser.parse(`character Hero
+dialogue intro:
+	say "Hello"
+`);
+	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("missing its 'end'")));
+});
