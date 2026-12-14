@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { GDCParser } from "./gdc_parser";
-import { GDCV1Parser } from "./gdc_v1_parser";
 import { GDCAnalyzer } from "./gdc_analyzer";
 import {
 	GDCChoiceSyntax,
@@ -142,43 +141,43 @@ dialogue follow_up:
 `;
 
 test("parses legacy GDC v1 .ngdc files", () => {
-	const result = GDCV1Parser.parse(validV1Source);
+	const result = GDCParser.parse(validV1Source);
 	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
 	assert.equal(result.syntax.character?.identifier, "ExampleGuy");
 	assert.equal(result.syntax.dialogues.length, 2);
 	assert.ok(result.syntax.dialogues[0].instructions.some(instruction => instruction instanceof GDCChoiceSyntax));
 });
 
-test("rejects GDC v2 inheritance in v1 files", () => {
-	const result = GDCV1Parser.parse(`extends Parent
+test("accepts GDC v2 inheritance with the shared parser", () => {
+	const result = GDCParser.parse(`extends Parent
 character Hero
 dialogue intro:
 	say "Hello"
 	end
 `);
-	assert.ok(result.diagnostics.length > 0);
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
 });
 
-test("rejects GDC v2 dialogue speaker overrides in v1 files", () => {
-	const result = GDCV1Parser.parse(`character Hero
+test("accepts GDC v2 dialogue speaker overrides with the shared parser", () => {
+	const result = GDCParser.parse(`character Hero
 dialogue intro as "Narrator":
 	say "Hello"
 	end
 `);
-	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("Invalid dialogue declaration")));
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
 });
 
-test("rejects GDC v2 frame durations in v1 files", () => {
-	const result = GDCV1Parser.parse(`character Hero
+test("accepts GDC v2 frame durations with the shared parser", () => {
+	const result = GDCParser.parse(`character Hero
 dialogue intro:
 	wait 1f
 	end
 `);
-	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("Unknown instruction")));
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
 });
 
-test("the analyzer selects the v1 parser for legacy documents", () => {
-	const diagnostics = GDCAnalyzer.analyze(validV1Source, "v1");
+test("the analyzer accepts legacy v1 syntax through the shared parser", () => {
+	const diagnostics = GDCAnalyzer.analyze(validV1Source);
 	assert.equal(
 		diagnostics.some(diagnostic => diagnostic.severity === "error"),
 		false,
