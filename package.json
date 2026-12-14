@@ -37,6 +37,21 @@
 					"light": "images/gdc_icon.png",
 					"dark": "images/gdc_icon.png"
 				}
+			},
+			{
+				"id": "gdc-v1",
+				"aliases": [
+					"GDC v1",
+					"gdc-v1"
+				],
+				"extensions": [
+					".ngdc"
+				],
+				"configuration": "./language-configuration.json",
+				"icon": {
+					"light": "images/gdc_icon.png",
+					"dark": "images/gdc_icon.png"
+				}
 			}
 		],
 		"grammars": [
@@ -44,12 +59,21 @@
 				"language": "gdc",
 				"scopeName": "source.gdc",
 				"path": "./syntaxes/gdc.tmLanguage.json"
+			},
+			{
+				"language": "gdc-v1",
+				"scopeName": "source.gdc.v1",
+				"path": "./syntaxes/gdc-v1.tmLanguage.json"
 			}
 		],
 		"snippets": [
 			{
 				"language": "gdc",
 				"path": "./snippets/gdc.json"
+			},
+			{
+				"language": "gdc-v1",
+				"path": "./snippets/gdc-v1.json"
 			}
 		]
 	},
