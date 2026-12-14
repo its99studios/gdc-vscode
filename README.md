@@ -6,7 +6,7 @@
 
 GDC is a language and runtime made for handling dialogue in Godot. It has syntax similar to GDScript and integrates perfectly into Godot.
 
-Use **.ngdc** for GDC v1 source files and **.gdc2** for GDC v2 source files. The extension provides version-specific parsing, syntax highlighting, and snippets for both. The **.gdc** extension is reserved for compiled GDScript.
+Use **.ngdc** for existing GDC v1 source files and **.gdc2** for GDC v2 source files. Both extensions use the same GDC language support; v1 syntax remains valid, and v2 adds new syntax. The **.gdc** extension is reserved for compiled GDScript.
 
 ```
 character ExampleGuy
