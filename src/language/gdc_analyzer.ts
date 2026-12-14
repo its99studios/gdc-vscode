@@ -1,8 +1,4 @@
-
-import {
-	GDCParser
-} from "./gdc_parser";
-
+import { GDCParser } from "./gdc_parser";
 import {
 	GDCFileSyntax,
 	GDCDialogueSyntax,
@@ -11,177 +7,79 @@ import {
 	GDCWaitSyntax,
 	GDCEndSyntax
 } from "./gdc_syntax";
-
-import {
-	GDCDiagnostic
-} from "./gdc_diagnostic";
-
+import { GDCDiagnostic } from "./gdc_diagnostic";
 
 export class GDCAnalyzer {
 	static analyze(source: string): GDCDiagnostic[] {
 		const result = GDCParser.parse(source);
-
-		const diagnostics: GDCDiagnostic[] = [];
-
-		// Convert parser diagnostics into analyzer diagnostics.
-		for (const diagnostic of result.diagnostics) {
-			diagnostics.push({
-				message: diagnostic.message,
-				severity: "error",
-				start: {
-					line: diagnostic.line,
-					character: diagnostic.character
-				},
-				end: {
-					line: diagnostic.line,
-					character: diagnostic.character + 1
-				}
-			});
-		}
-
-		const file = result.syntax;
-
-		this.analyzeFile(file, diagnostics);
-
+		const diagnostics: GDCDiagnostic[] = result.diagnostics.map(diagnostic => ({
+			message: diagnostic.message,
+			severity: "error",
+			start: { line: diagnostic.line, character: diagnostic.character },
+			end: { line: diagnostic.line, character: diagnostic.character + 1 }
+		}));
+		this.analyzeFile(result.syntax, diagnostics);
 		return diagnostics;
 	}
 
-
-	private static analyzeFile(
-		file: GDCFileSyntax,
-		diagnostics: GDCDiagnostic[]
-	): void {
-		// A character declaration is required when dialogues exist.
+	private static analyzeFile(file: GDCFileSyntax, diagnostics: GDCDiagnostic[]): void {
 		if (file.dialogues.length > 0 && file.character === null) {
-			this.addDiagnostic(
-				diagnostics,
-				"A character declaration is required when a file contains dialogues.",
-				file.dialogues[0],
-				"error"
-			);
+			this.addDiagnostic(diagnostics, "A character declaration is required when a file contains dialogues.", file.dialogues[0], "error");
 		}
 
-		// Dialogue identifiers must be unique.
-		const dialogueIdentifiers = new Set<string>();
-
-		for (const dialogue of file.dialogues) {
-			if (dialogueIdentifiers.has(dialogue.identifier)) {
-				this.addDiagnostic(
-					diagnostics,
-					`Duplicate dialogue identifier '${dialogue.identifier}'.`,
-					dialogue,
-					"error"
-				);
+		const parents = new Set<string>();
+		for (const parent of file.parents) {
+			if (parents.has(parent)) {
+				this.addDiagnostic(diagnostics, `Parent character '${parent}' is listed more than once.`, file, "error");
 			}
+			parents.add(parent);
+			if (file.character?.identifier === parent) {
+				this.addDiagnostic(diagnostics, `Character '${parent}' cannot extend itself.`, file, "error");
+			}
+		}
 
-			dialogueIdentifiers.add(dialogue.identifier);
-
+		const identifiers = new Set<string>();
+		for (const dialogue of file.dialogues) {
+			if (identifiers.has(dialogue.identifier)) {
+				this.addDiagnostic(diagnostics, `Duplicate dialogue identifier '${dialogue.identifier}'.`, dialogue, "error");
+			}
+			identifiers.add(dialogue.identifier);
 			this.analyzeDialogue(dialogue, diagnostics);
 		}
 	}
 
-
-	private static analyzeDialogue(
-		dialogue: GDCDialogueSyntax,
-		diagnostics: GDCDiagnostic[]
-	): void {
-		const instructions = dialogue.instructions;
-
-		// A dialogue containing only end has no actual content.
-		const meaningfulInstructions = instructions.filter(
-			instruction => !(instruction instanceof GDCEndSyntax)
-		);
-
-		if (meaningfulInstructions.length === 0) {
-			this.addDiagnostic(
-				diagnostics,
-				`Dialogue '${dialogue.identifier}' contains no instructions.`,
-				dialogue,
-				"warning"
-			);
+	private static analyzeDialogue(dialogue: GDCDialogueSyntax, diagnostics: GDCDiagnostic[]): void {
+		const meaningful = dialogue.instructions.filter(instruction => !(instruction instanceof GDCEndSyntax));
+		if (meaningful.length === 0) {
+			this.addDiagnostic(diagnostics, `Dialogue '${dialogue.identifier}' contains no instructions.`, dialogue, "warning");
 		}
-
-		this.analyzeInstructions(instructions, diagnostics);
+		this.analyzeInstructions(dialogue.instructions, diagnostics);
 	}
-	
-	private static analyzeInstructions(
-		instructions: GDCDialogueSyntax["instructions"],
-		diagnostics: GDCDiagnostic[]
-	): void {
+
+	private static analyzeInstructions(instructions: GDCDialogueSyntax["instructions"], diagnostics: GDCDiagnostic[]): void {
 		for (const instruction of instructions) {
-			if (instruction instanceof GDCChoiceSyntax) {
-				this.analyzeChoice(instruction, diagnostics);
+			if (instruction instanceof GDCChoiceSyntax) this.analyzeChoice(instruction, diagnostics);
+			if (instruction instanceof GDCSaySyntax && instruction.autoAdvance !== null && instruction.autoAdvance <= 0 && instruction.autoAdvanceUnit === "seconds") {
+				this.addDiagnostic(diagnostics, "Autoadvance duration in seconds must be greater than zero.", instruction, "error");
 			}
-
-			if (instruction instanceof GDCSaySyntax) {
-				if (
-					instruction.autoAdvance !== null &&
-					instruction.autoAdvance <= 0
-				) {
-					this.addDiagnostic(
-						diagnostics,
-						"Autoadvance duration must be greater than zero.",
-						instruction,
-						"error"
-					);
-				}
-			}
-
-			if (instruction instanceof GDCWaitSyntax) {
-				if (instruction.duration < 0) {
-					this.addDiagnostic(
-						diagnostics,
-						"Wait duration cannot be negative.",
-						instruction,
-						"error"
-					);
-				}
+			if (instruction instanceof GDCWaitSyntax && instruction.duration < 0) {
+				this.addDiagnostic(diagnostics, "Wait duration cannot be negative.", instruction, "error");
 			}
 		}
 	}
 
-	private static analyzeChoice(
-		choice: GDCChoiceSyntax,
-		diagnostics: GDCDiagnostic[]
-	): void {
+	private static analyzeChoice(choice: GDCChoiceSyntax, diagnostics: GDCDiagnostic[]): void {
 		if (choice.options.length === 0) {
-			this.addDiagnostic(
-				diagnostics,
-				"A choice must contain at least one option.",
-				choice,
-				"error"
-			);
-
+			this.addDiagnostic(diagnostics, "A choice must contain at least one option.", choice, "error");
 			return;
 		}
 
-		const optionLabels = new Set<string>();
-
+		const labels = new Set<string>();
 		for (const option of choice.options) {
-			if (optionLabels.has(option.text)) {
-				this.addDiagnostic(
-					diagnostics,
-					`Duplicate choice option '${option.text}'.`,
-					option,
-					"warning"
-				);
-			}
-
-			optionLabels.add(option.text);
-
-			if (option.instructions.length === 0) {
-				this.addDiagnostic(
-					diagnostics,
-					`Choice option '${option.text}' contains no instructions.`,
-					option,
-					"warning"
-				);
-			}
-
-			this.analyzeInstructions(
-				option.instructions,
-				diagnostics
-			);
+			if (labels.has(option.text)) this.addDiagnostic(diagnostics, `Duplicate choice option '${option.text}'.`, option, "warning");
+			labels.add(option.text);
+			if (option.instructions.length === 0) this.addDiagnostic(diagnostics, `Choice option '${option.text}' contains no instructions.`, option, "warning");
+			this.analyzeInstructions(option.instructions, diagnostics);
 		}
 	}
 
@@ -191,11 +89,6 @@ export class GDCAnalyzer {
 		node: { range: { start: { line: number; character: number }; end: { line: number; character: number } } },
 		severity: "error" | "warning" | "information" | "hint"
 	): void {
-		diagnostics.push({
-			message,
-			severity,
-			start: node.range.start,
-			end: node.range.end
-		});
+		diagnostics.push({ message, severity, start: node.range.start, end: node.range.end });
 	}
 }
