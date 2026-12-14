@@ -86,7 +86,7 @@
 					}
 				},
 				{
-					"match": "\\\\b(dialogue)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"match": "\\b(dialogue)\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.control.gdc"
@@ -97,7 +97,7 @@
 					}
 				},
 				{
-					"match": "\\\\b(as)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"match": "\\b(as)\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.control.gdc"
@@ -108,7 +108,7 @@
 					}
 				},
 				{
-					"match": "\\\\b(switch)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"match": "\\b(switch)\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.control.gdc"
@@ -119,7 +119,7 @@
 					}
 				},
 				{
-					"match": "\\\\b(switch)\\\\s+([A-Za-z_][A-Za-z0-9_]*)",
+					"match": "\\b(switch)\\s+([A-Za-z_][A-Za-z0-9_]*)",
 					"captures": {
 						"1": {
 							"name": "keyword.control.gdc"
