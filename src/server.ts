@@ -234,9 +234,12 @@ connection.onCompletion((params): CompletionItem[] => {
 		});
 		const hasExtends = /^\s*extends\s+/m.test(previousText);
 		const hasCharacter = /^\s*character\s+/m.test(previousText);
+		const hasPriorContent = previousText.split(/\r?\n/).some(
+			previousLine => previousLine.trim().length > 0 && !previousLine.trim().startsWith("#")
+		);
 		const suggestions: CompletionItem[] = [];
 
-		if (!hasExtends && !hasCharacter && previousText.trim().length === 0) {
+		if (!hasExtends && !hasCharacter && !hasPriorContent) {
 			suggestions.push(createCompletion("extends", "Declares parent characters for this character."));
 		}
 		if (!hasCharacter) {
