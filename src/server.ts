@@ -365,7 +365,7 @@ connection.onFoldingRanges((params): FoldingRange[] => {
 		}
 
 		// Dialogue declaration.
-		if (/^dialogue\s+[A-Za-z_][A-Za-z0-9_]*\s*:/.test(content)) {
+		if (/^dialogue\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+as\s+(?:"[^"]*"|'[^']*'|[A-Za-z_][A-Za-z0-9_]*))?\s*:/.test(content)) {
 			blocks.push({
 				startLine: i,
 				indentation,
