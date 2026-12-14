@@ -14,7 +14,7 @@ export class GDCAnalyzer {
 		const result = GDCParser.parse(source);
 		const diagnostics: GDCDiagnostic[] = result.diagnostics.map(diagnostic => ({
 			message: diagnostic.message,
-			severity: "error",
+			severity: "error" as const,
 			start: { line: diagnostic.line, character: diagnostic.character },
 			end: { line: diagnostic.line, character: diagnostic.character + 1 }
 		}));
