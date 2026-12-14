@@ -30,7 +30,7 @@
 					"gdc"
 				],
 				"extensions": [
-					".ngdc"
+					".gdc2"
 				],
 				"configuration": "./language-configuration.json",
 				"icon": {
