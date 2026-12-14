@@ -74,7 +74,7 @@ export class GDCParser {
 			this.parseCharacter();
 		} else {
 			const line = this.currentLine();
-			if (line !== undefined) {
+			if (line !== undefined && !line.content.trim().startsWith("dialogue ")) {
 				this.report("A file must begin with a character declaration, optionally preceded by 'extends'.", line);
 			}
 		}
