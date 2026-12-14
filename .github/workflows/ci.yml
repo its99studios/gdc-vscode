@@ -34,14 +34,22 @@ jobs:
       - name: Compile and run parser tests
         run: npm test
 
+      - name: Build extension bundles
+        run: npm run compile
+
       - name: Package VS Code extension
         run: npx --yes @vscode/vsce package --out gdc-vscode-ci.vsix
 
       - name: Verify VSIX contents
         run: |
+          unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/out/extension.js"
           unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/out/server.js"
-          unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/node_modules/vscode-languageclient/"
-          if unzip -Z1 gdc-vscode-ci.vsix | grep -Fq "extension/out/language/gdc_parser.test.js"; then
-            echo "Parser tests must not ship in the VSIX."
+          if unzip -Z1 gdc-vscode-ci.vsix | grep -Eq '^extension/(node_modules/|\.test-out/|src/)'; then
+            echo "Unbundled dependencies, tests, and source files must not ship in the VSIX."
+            exit 1
+          fi
+          javascript_count="$(unzip -Z1 gdc-vscode-ci.vsix | grep -Ec '\.js$' || true)"
+          if [ "$javascript_count" -ne 2 ]; then
+            echo "Expected exactly two bundled JavaScript files, found $javascript_count."
             exit 1
           fi
