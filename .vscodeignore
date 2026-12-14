@@ -6,3 +6,7 @@ node_modules/**
 .gitignore
 tsconfig.json
 *.vsix
+out/language/*.test.js
+out/language/*.test.js.map
+out/language/test_parser.js
+out/language/test_parser.js.map
