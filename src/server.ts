@@ -20,23 +20,13 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { GDCAnalyzer } from "./language/gdc_analyzer";
 import { GDCParser } from "./language/gdc_parser";
-import { GDCV1Parser } from "./language/gdc_v1_parser";
-import { GDCLanguageGeneration } from "./language/gdc_language_generation";
 
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
 
-function getLanguageGeneration(document: TextDocument): GDCLanguageGeneration {
-	return document.languageId === "gdc-v1" || document.uri.toLowerCase().endsWith(".ngdc")
-		? "v1"
-		: "v2";
-}
-
 function parseDocument(document: TextDocument) {
-	return getLanguageGeneration(document) === "v1"
-		? GDCV1Parser.parse(document.getText())
-		: GDCParser.parse(document.getText());
+	return GDCParser.parse(document.getText());
 }
 
 
@@ -59,10 +49,7 @@ connection.onInitialize(
 
 
 function validateDocument(document: TextDocument): void {
-	const diagnostics: Diagnostic[] = GDCAnalyzer.analyze(
-		document.getText(),
-		getLanguageGeneration(document)
-	).map(diagnostic => ({
+	const diagnostics: Diagnostic[] = GDCAnalyzer.analyze(document.getText()).map(diagnostic => ({
 		severity: {
 			error: DiagnosticSeverity.Error,
 			warning: DiagnosticSeverity.Warning,
@@ -143,9 +130,6 @@ connection.onHover((params): Hover | null => {
 		end: "Terminates the current dialogue."
 	};
 
-	if (getLanguageGeneration(document) === "v1" && ["extends", "as", "f", "pf"].includes(word)) {
-		return null;
-	}
 
 	const description = documentation[word];
 
@@ -258,7 +242,7 @@ connection.onCompletion((params): CompletionItem[] => {
 		);
 		const suggestions: CompletionItem[] = [];
 
-		if (getLanguageGeneration(document) === "v2" && !hasExtends && !hasCharacter && !hasPriorContent) {
+		if (!hasExtends && !hasCharacter && !hasPriorContent) {
 			suggestions.push(createCompletion("extends", "Declares parent characters for this character."));
 		}
 		if (!hasCharacter) {
