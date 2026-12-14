@@ -33,9 +33,6 @@ export class GDCAnalyzer {
 				this.addDiagnostic(diagnostics, `Parent character '${parent}' is listed more than once.`, file, "error");
 			}
 			parents.add(parent);
-			if (file.character?.identifier === parent) {
-				this.addDiagnostic(diagnostics, `Character '${parent}' cannot extend itself.`, file, "error");
-			}
 		}
 
 		const identifiers = new Set<string>();
