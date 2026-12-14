@@ -1,8 +1,7 @@
-
 import { GDCDocument, GDCSourceLine } from "./gdc_document";
-
 import {
 	GDCSyntaxRange,
+	GDCWaitUnit,
 	GDCFileSyntax,
 	GDCCharacterSyntax,
 	GDCDialogueSyntax,
@@ -27,10 +26,7 @@ export class GDCParseResult {
 	readonly syntax: GDCFileSyntax;
 	readonly diagnostics: GDCParserDiagnostic[];
 
-	constructor(
-		syntax: GDCFileSyntax,
-		diagnostics: GDCParserDiagnostic[]
-	) {
+	constructor(syntax: GDCFileSyntax, diagnostics: GDCParserDiagnostic[]) {
 		this.syntax = syntax;
 		this.diagnostics = diagnostics;
 	}
@@ -43,135 +39,126 @@ export class GDCParseResult {
 export class GDCParser {
 	private lines: GDCSourceLine[] = [];
 	private diagnostics: GDCParserDiagnostic[] = [];
-
 	private character: GDCCharacterSyntax | null = null;
 	private dialogues: GDCDialogueSyntax[] = [];
-
+	private parents: string[] = [];
 	private index = 0;
 
-	private static readonly IDENTIFIER_PATTERN =
-		"[A-Za-z_][A-Za-z0-9_]*";
-
-	private static readonly NUMBER_PATTERN =
-		"[0-9]+(?:\\.[0-9]+)?";
+	private static readonly IDENTIFIER_PATTERN = "[A-Za-z_][A-Za-z0-9_]*";
+	private static readonly NUMBER_PATTERN = "[0-9]+(?:\\.[0-9]+)?";
 
 	static parse(source: string): GDCParseResult {
-		const parser = new GDCParser();
-		return parser.parseSource(source);
+		return new GDCParser().parseSource(source);
 	}
 
 	private parseSource(source: string): GDCParseResult {
 		const document = new GDCDocument(source);
-
 		this.lines = document.significantLines;
 		this.diagnostics = [];
 		this.character = null;
 		this.dialogues = [];
+		this.parents = [];
 		this.index = 0;
+
+		for (const line of this.lines) {
+			if (line.hasSpaceIndentation) {
+				this.report("Indentation must use tabs, not spaces.", line);
+			}
+		}
+
+		if (this.currentLine()?.content.trim().startsWith("extends ")) {
+			this.parseExtends();
+		}
+
+		if (this.currentLine()?.content.trim().startsWith("character ")) {
+			this.parseCharacter();
+		} else {
+			const line = this.currentLine();
+			if (line !== undefined) {
+				this.report("A file must begin with a character declaration, optionally preceded by 'extends'.", line);
+			}
+		}
 
 		while (this.index < this.lines.length) {
 			const line = this.currentLine();
-
-			if (line === undefined) {
-				break;
-			}
+			if (line === undefined) break;
 
 			if (line.indentationLevel !== 0) {
-				this.report(
-					"Unexpected indentation at the top level.",
-					line
-				);
+				this.report("Unexpected indentation at the top level.", line);
 				this.index++;
 				continue;
 			}
 
-			if (line.content.startsWith("character ")) {
-				this.parseCharacter();
-				continue;
-			}
-
-			if (line.content.startsWith("dialogue ")) {
+			if (line.content.trim().startsWith("dialogue ")) {
 				this.parseDialogue();
 				continue;
 			}
 
-			this.report(
-				"Expected a character or dialogue declaration.",
-				line
-			);
+			this.report("Expected a dialogue declaration.", line);
 			this.index++;
 		}
 
-		const syntax = new GDCFileSyntax(
-			this.createFileRange(document),
-			this.character,
-			this.dialogues
+		return new GDCParseResult(
+			new GDCFileSyntax(this.createFileRange(document), this.character, this.dialogues, this.parents),
+			this.diagnostics
 		);
-
-		return new GDCParseResult(syntax, this.diagnostics);
 	}
 
-
-	// Character declarations.
-
-	private parseCharacter(): void {
+	private parseExtends(): void {
 		const line = this.currentLine();
+		if (line === undefined) return;
 
-		if (line === undefined) {
+		const content = this.removeComment(line.content).trim();
+		const match = content.match(new RegExp(`^extends\\s+(.+)$`));
+		if (match === null) {
+			this.report("'extends' must be followed by at least one character name.", line);
+			this.index++;
 			return;
 		}
 
+		const names = match[1].split(",");
+		for (const rawName of names) {
+			const name = rawName.trim();
+			if (!new RegExp(`^${GDCParser.IDENTIFIER_PATTERN}$`).test(name)) {
+				this.report(`Invalid parent character name '${name}'.`, line);
+				continue;
+			}
+			if (this.parents.includes(name)) {
+				this.report(`Parent character '${name}' is listed more than once.`, line);
+				continue;
+			}
+			this.parents.push(name);
+		}
+		this.index++;
+	}
+
+	private parseCharacter(): void {
+		const line = this.currentLine();
+		if (line === undefined) return;
+
 		const content = this.removeComment(line.content).trim();
-
-		const match = content.match(
-			new RegExp(
-				`^character\\s+(${GDCParser.IDENTIFIER_PATTERN})$`
-			)
-		);
-
+		const match = content.match(new RegExp(`^character\\s+(${GDCParser.IDENTIFIER_PATTERN})$`));
 		if (match === null) {
 			this.report("Invalid character declaration.", line);
 			this.index++;
 			return;
 		}
 
-		if (this.character !== null) {
-			this.report(
-				"A GDC file can only declare one character.",
-				line
-			);
-			this.index++;
-			return;
+		this.character = new GDCCharacterSyntax(this.createLineRange(line), match[1]);
+		if (this.parents.includes(match[1])) {
+			this.report(`Character '${match[1]}' cannot extend itself.`, line);
 		}
-
-		this.character = new GDCCharacterSyntax(
-			this.createLineRange(line),
-			match[1]
-		);
-
 		this.index++;
 	}
 
-
-	// Dialogue declarations.
-
 	private parseDialogue(): void {
 		const declaration = this.currentLine();
+		if (declaration === undefined) return;
 
-		if (declaration === undefined) {
-			return;
-		}
-
-		const content = this.removeComment(
-			declaration.content
-		).trim();
-
-		const match = content.match(
-			new RegExp(
-				`^dialogue\\s+(${GDCParser.IDENTIFIER_PATTERN})\\s*:$`
-			)
-		);
-
+		const content = this.removeComment(declaration.content).trim();
+		const match = content.match(new RegExp(
+			`^dialogue\\s+(${GDCParser.IDENTIFIER_PATTERN})(?:\\s+as\\s+("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|${GDCParser.IDENTIFIER_PATTERN}))?\\s*:$`
+		));
 		if (match === null) {
 			this.report("Invalid dialogue declaration.", declaration);
 			this.index++;
@@ -179,503 +166,282 @@ export class GDCParser {
 		}
 
 		const identifier = match[1];
-
-		if (this.dialogues.some(
-			dialogue => dialogue.identifier === identifier
-		)) {
+		const speakerOverride = match[2] === undefined
+			? null
+			: this.parseSpeakerName(match[2], declaration);
+		if (this.dialogues.some(dialogue => dialogue.identifier === identifier)) {
 			this.report(`Duplicate dialogue '${identifier}'.`, declaration);
 		}
 
 		this.index++;
-
-		const instructions = this.parseInstructionBlock(1);
-
-		if (
-			instructions.length === 0 ||
-			!(instructions[instructions.length - 1] instanceof GDCEndSyntax)
-		) {
-			this.report(
-				`Dialogue '${identifier}' must end with 'end'.`,
-				declaration
-			);
+		const instructions = this.parseInstructionBlock(1, false);
+		const topLevelEnd = instructions.findIndex(instruction => instruction instanceof GDCEndSyntax);
+		if (topLevelEnd < 0) {
+			this.report(`Dialogue '${identifier}' is missing its 'end' instruction.`, declaration);
+		} else if (topLevelEnd !== instructions.length - 1) {
+			this.report("'end' must be the final instruction in a dialogue.", instructions[topLevelEnd].range.start.line === undefined ? declaration : this.lines.find(line => line.number === instructions[topLevelEnd].range.start.line) ?? declaration);
 		}
 
-		const dialogue = new GDCDialogueSyntax(
-			this.createRangeFromLines(
-				declaration,
-				this.previousLine() ?? declaration
-			),
+		this.dialogues.push(new GDCDialogueSyntax(
+			this.createRangeFromLines(declaration, this.previousLine() ?? declaration),
 			identifier,
-			instructions
-		);
-
-		this.dialogues.push(dialogue);
+			instructions,
+			speakerOverride
+		));
 	}
 
-
-	// Instruction blocks.
-
-	private parseInstructionBlock(
-		expectedIndentation: number
-	): GDCInstructionSyntax[] {
+	private parseInstructionBlock(expectedIndentation: number, nestedEnd: boolean): GDCInstructionSyntax[] {
 		const instructions: GDCInstructionSyntax[] = [];
 
 		while (this.index < this.lines.length) {
 			const line = this.currentLine();
-
-			if (line === undefined) {
-				break;
-			}
-
-			if (line.indentationLevel < expectedIndentation) {
-				break;
-			}
-
+			if (line === undefined || line.indentationLevel < expectedIndentation) break;
 			if (line.indentationLevel > expectedIndentation) {
 				this.report("Unexpected indentation.", line);
 				this.index++;
 				continue;
 			}
 
-			const instruction = this.parseInstruction(
-				expectedIndentation,
-				instructions
-			);
-
-			if (instruction !== null) {
-				instructions.push(instruction);
-			}
+			const instruction = this.parseInstruction(expectedIndentation, instructions, nestedEnd);
+			if (instruction !== null) instructions.push(instruction);
+			if (instruction instanceof GDCEndSyntax && !nestedEnd) break;
 		}
 
 		return instructions;
 	}
 
-
-	// Individual instructions.
-
 	private parseInstruction(
 		indentation: number,
-		instructions: GDCInstructionSyntax[]
+		instructions: GDCInstructionSyntax[],
+		nestedEnd: boolean
 	): GDCInstructionSyntax | null {
 		const line = this.currentLine();
-
-		if (line === undefined) {
-			return null;
-		}
-
+		if (line === undefined) return null;
 		const content = this.removeComment(line.content).trim();
 
 		if (content === "end") {
 			this.index++;
-
-			if (this.index < this.lines.length) {
+			if (!nestedEnd && this.index < this.lines.length) {
 				const nextLine = this.currentLine();
-
-				if (
-					nextLine !== undefined &&
-					nextLine.indentationLevel >= indentation
-				) {
-					this.report(
-						"'end' must be the final instruction in a dialogue.",
-						line
-					);
+				if (nextLine !== undefined && nextLine.indentationLevel >= indentation) {
+					this.report("'end' must be the final instruction in a dialogue.", line);
 				}
 			}
-
 			return new GDCEndSyntax(this.createLineRange(line));
 		}
 
-		if (content === "choice:") {
-			return this.parseChoice(indentation, line);
-		}
+		if (content === "choice:") return this.parseChoice(indentation, line);
 
-		// Inline speaker override.
-
-		const inlineSpeakerMatch = content.match(
-			new RegExp(
-				`^speaker\\s+(${GDCParser.IDENTIFIER_PATTERN})\\s+say\\s+(.+)$`
-			)
-		);
-
-		if (inlineSpeakerMatch !== null) {
-			const text = this.parseString(
-				inlineSpeakerMatch[2],
-				line
-			);
-
+		const inlineSpeaker = content.match(new RegExp(
+			`^speaker\\s+(${GDCParser.IDENTIFIER_PATTERN})\\s+say\\s+(.+)$`
+		));
+		if (inlineSpeaker !== null) {
+			const text = this.parseString(inlineSpeaker[2], line);
 			this.index++;
-
-			if (text === null) {
-				return null;
-			}
-
-			return new GDCSaySyntax(
-				this.createLineRange(line),
-				text,
-				inlineSpeakerMatch[1]
-			);
+			return text === null ? null : new GDCSaySyntax(this.createLineRange(line), text, inlineSpeaker[1]);
 		}
 
-		// Persistent speaker.
-
-		const speakerMatch = content.match(
-			new RegExp(
-				`^speaker\\s+(${GDCParser.IDENTIFIER_PATTERN})$`
-			)
-		);
-
-		if (speakerMatch !== null) {
+		const persistentSpeaker = content.match(new RegExp(
+			`^speaker\\s+(${GDCParser.IDENTIFIER_PATTERN})$`
+		));
+		if (persistentSpeaker !== null) {
 			this.index++;
-
-			return new GDCSpeakerSyntax(
-				this.createLineRange(line),
-				speakerMatch[1]
-			);
+			return new GDCSpeakerSyntax(this.createLineRange(line), persistentSpeaker[1]);
 		}
-
-		// Say.
 
 		if (content.startsWith("say ")) {
-			const text = this.parseString(
-				content.slice(4),
-				line
-			);
-
+			const text = this.parseString(content.slice(4), line);
 			this.index++;
-
-			if (text === null) {
-				return null;
-			}
-
-			return new GDCSaySyntax(
-				this.createLineRange(line),
-				text
-			);
+			return text === null ? null : new GDCSaySyntax(this.createLineRange(line), text);
 		}
 
-		// Wait.
-
-		const waitMatch = content.match(
-			new RegExp(
-				`^wait\\s+(${GDCParser.NUMBER_PATTERN})$`
-			)
-		);
-
-		if (waitMatch !== null) {
+		const wait = content.match(new RegExp(
+			`^wait\\s+(${GDCParser.NUMBER_PATTERN})(?:\\s*(pf|f|[A-Za-z_][A-Za-z0-9_]*))?$`
+		));
+		if (wait !== null) {
 			this.index++;
-
-			return new GDCWaitSyntax(
-				this.createLineRange(line),
-				Number(waitMatch[1])
-			);
+			const unit = this.parseWaitUnit(wait[2], line, "wait");
+			const duration = Number(wait[1]);
+			if (unit === null || !this.validateDuration(duration, unit, line, "Wait")) return null;
+			return new GDCWaitSyntax(this.createLineRange(line), duration, unit);
 		}
 
-		// Autoadvance modifies the preceding say.
-
-		const autoadvanceMatch = content.match(
-			new RegExp(
-				`^autoadvance\\s+(${GDCParser.NUMBER_PATTERN})$`
-			)
-		);
-
-		if (autoadvanceMatch !== null) {
+		const autoAdvance = content.match(new RegExp(
+			`^autoadvance\\s+(${GDCParser.NUMBER_PATTERN})(?:\\s*(pf|f|[A-Za-z_][A-Za-z0-9_]*))?$`
+		));
+		if (autoAdvance !== null) {
 			this.index++;
-
 			const previous = instructions[instructions.length - 1];
-
-			if (!(previous instanceof GDCSaySyntax)) {
-				this.report(
-					"'autoadvance' must immediately follow a 'say' instruction.",
-					line
-				);
+			if (!(previous instanceof GDCSaySyntax) || previous.autoAdvance !== null) {
+				this.report("'autoadvance' must immediately follow a 'say' instruction and may only be specified once.", line);
 				return null;
 			}
-
-			const duration = Number(autoadvanceMatch[1]);
-
+			const unit = this.parseWaitUnit(autoAdvance[2], line, "autoadvance");
+			const duration = Number(autoAdvance[1]);
+			if (unit === null || !this.validateDuration(duration, unit, line, "Autoadvance")) return null;
+			const previousLine = this.lines.find(sourceLine => sourceLine.number === previous.range.start.line) ?? line;
 			instructions[instructions.length - 1] = new GDCSaySyntax(
-				this.createRangeFromLines(
-					this.lines.find(
-						sourceLine =>
-							sourceLine.number === previous.range.start.line
-					) ?? line,
-					line
-				),
+				this.createRangeFromLines(previousLine, line),
 				previous.text,
 				previous.speakerOverride,
-				duration
+				duration,
+				unit
 			);
-
 			return null;
 		}
 
-		// Event.
-		const eventMatch = content.match(
-			new RegExp(
-				`^event\\s+(${GDCParser.IDENTIFIER_PATTERN})$`
-			)
-		);
-
-		if (eventMatch !== null) {
+		const event = content.match(new RegExp(`^event\\s+(${GDCParser.IDENTIFIER_PATTERN})$`));
+		if (event !== null) {
 			this.index++;
-			return new GDCEventSyntax(
-				this.createLineRange(line),
-				eventMatch[1]
-			);
+			return new GDCEventSyntax(this.createLineRange(line), event[1]);
 		}
 
-		// Switch dialogue instruction.
-		const switchMatch = content.match(
-			new RegExp(
-				`^switch\\s+(${GDCParser.IDENTIFIER_PATTERN})$`
-			)
-		);
-
-		if (switchMatch !== null) {
+		const switchDialogue = content.match(new RegExp(`^switch\\s+(${GDCParser.IDENTIFIER_PATTERN})$`));
+		if (switchDialogue !== null) {
 			this.index++;
-			return new GDCSwitchSyntax(
-				this.createLineRange(line),
-				switchMatch[1]
-			);
+			return new GDCSwitchSyntax(this.createLineRange(line), switchDialogue[1]);
 		}
 
-		// Unknown instruction.
 		this.report(`Unknown instruction '${content}'.`, line);
 		this.index++;
 		return null;
-}
+	}
 
-	// Choice blocks.
-
-	private parseChoice(
-		indentation: number,
-		choiceLine: GDCSourceLine
-	): GDCChoiceSyntax {
+	private parseChoice(indentation: number, choiceLine: GDCSourceLine): GDCChoiceSyntax {
 		this.index++;
-
 		const options: GDCChoiceOptionSyntax[] = [];
 
 		while (this.index < this.lines.length) {
 			const line = this.currentLine();
-
-			if (line === undefined) {
-				break;
-			}
-
-			if (line.indentationLevel <= indentation) {
-				break;
-			}
-
+			if (line === undefined || line.indentationLevel <= indentation) break;
 			const optionIndentation = indentation + 1;
-
 			if (line.indentationLevel !== optionIndentation) {
-				this.report(
-					"Choice options must be indented one level beneath 'choice:'.",
-					line
-				);
+				this.report("Choice options must be indented one level beneath 'choice:'.", line);
 				this.index++;
 				continue;
 			}
 
 			const label = this.parseChoiceLabel(line);
-
 			if (label === null) {
 				this.index++;
 				continue;
 			}
 
 			this.index++;
-
-			const instructions = this.parseInstructionBlock(
-				optionIndentation + 1
-			);
-
-			options.push(
-				new GDCChoiceOptionSyntax(
-					this.createRangeFromLines(
-						line,
-						this.previousLine() ?? line
-					),
-					label,
-					instructions
-				)
-			);
+			const instructions = this.parseInstructionBlock(optionIndentation + 1, true);
+			options.push(new GDCChoiceOptionSyntax(
+				this.createRangeFromLines(line, this.previousLine() ?? line),
+				label,
+				instructions
+			));
 		}
 
 		return new GDCChoiceSyntax(
-			this.createRangeFromLines(
-				choiceLine,
-				this.previousLine() ?? choiceLine
-			),
+			this.createRangeFromLines(choiceLine, this.previousLine() ?? choiceLine),
 			options
 		);
 	}
 
-	private parseChoiceLabel(
-		line: GDCSourceLine
-	): string | null {
+	private parseChoiceLabel(line: GDCSourceLine): string | null {
 		const content = this.removeComment(line.content).trim();
-
-		const match = content.match(
-			/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*:$/
-		);
-
+		const match = content.match(/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\\s*:\s*$/);
 		if (match === null) {
-			this.report(
-				"Expected a quoted choice option followed by ':'.",
-				line
-			);
+			this.report("Expected a quoted choice option followed by ':'.", line);
 			return null;
 		}
-
 		return this.unquote(match[1]);
 	}
 
+	private parseSpeakerName(value: string, line: GDCSourceLine): string | null {
+		if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) return value;
+		if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+			const result = this.unquote(value);
+			if (result.trim().length > 0) return result;
+		}
+		this.report("Expected a speaker identifier or quoted speaker name after 'as'.", line);
+		return null;
+	}
 
-	// String parsing.
+	private parseWaitUnit(suffix: string | undefined, line: GDCSourceLine, instruction: string): GDCWaitUnit | null {
+		if (suffix === undefined) return "seconds";
+		if (suffix === "f") return "frames";
+		if (suffix === "pf") return "physics_frames";
+		this.report(`Supported ${instruction} suffixes are 'f' for process frames and 'pf' for physics frames.`, line);
+		return null;
+	}
 
-	private parseString(
-		value: string,
-		line: GDCSourceLine
-	): string | null {
-		const match = value.trim().match(
-			/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/
-		);
+	private validateDuration(duration: number, unit: GDCWaitUnit, line: GDCSourceLine, instruction: string): boolean {
+		if (!Number.isFinite(duration) || duration < 0) {
+			this.report(`${instruction} duration must be a finite, non-negative number.`, line);
+			return false;
+		}
+		if (unit !== "seconds" && (!Number.isInteger(duration) || duration > 4294967295)) {
+			this.report(`${instruction} frame duration must be a whole number within the uint range.`, line);
+			return false;
+		}
+		return true;
+	}
 
+	private parseString(value: string, line: GDCSourceLine): string | null {
+		const match = value.trim().match(/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/);
 		if (match === null) {
 			this.report("Expected a quoted string.", line);
 			return null;
 		}
-
 		return this.unquote(match[1]);
 	}
 
 	private unquote(value: string): string {
-		const inner = value.slice(1, -1);
-
-		return inner.replace(
-			/\\(\\|"|'|n|r|t)/g,
-			(_match, escaped: string) => {
-				switch (escaped) {
-					case "n":
-						return "\n";
-					case "r":
-						return "\r";
-					case "t":
-						return "\t";
-					default:
-						return escaped;
-				}
+		return value.slice(1, -1).replace(/\\(\\|"|'|n|r|t)/g, (_match, escaped: string) => {
+			switch (escaped) {
+				case "n": return "\n";
+				case "r": return "\r";
+				case "t": return "\t";
+				default: return escaped;
 			}
-		);
+		});
 	}
-
-
-	// Source utilities.
 
 	private removeComment(content: string): string {
 		let quote: string | null = null;
 		let escaped = false;
-
 		for (let i = 0; i < content.length; i++) {
 			const character = content[i];
-
-			if (escaped) {
-				escaped = false;
-				continue;
-			}
-
-			if (character === "\\" && quote !== null) {
-				escaped = true;
-				continue;
-			}
-
-			if (
-				(character === "\"" || character === "'") &&
-				quote === null
-			) {
-				quote = character;
-				continue;
-			}
-
-			if (character === quote) {
-				quote = null;
-				continue;
-			}
-
-			if (character === "#" && quote === null) {
-				return content.slice(0, i);
-			}
+			if (escaped) { escaped = false; continue; }
+			if (character === "\\" && quote !== null) { escaped = true; continue; }
+			if ((character === '"' || character === "'") && quote === null) { quote = character; continue; }
+			if (character === quote) { quote = null; continue; }
+			if (character === "#" && quote === null) return content.slice(0, i);
 		}
-
 		return content;
 	}
 
-	private currentLine(): GDCSourceLine | undefined {
-		return this.lines[this.index];
-	}
+	private currentLine(): GDCSourceLine | undefined { return this.lines[this.index]; }
+	private previousLine(): GDCSourceLine | undefined { return this.lines[this.index - 1]; }
 
-	private previousLine(): GDCSourceLine | undefined {
-		return this.lines[this.index - 1];
-	}
-
-
-	// Source ranges.
-
-	private createLineRange(
-		line: GDCSourceLine
-	): GDCSyntaxRange {
+	private createLineRange(line: GDCSourceLine): GDCSyntaxRange {
 		return {
-			start: {
-				line: line.number,
-				character: 0
-			},
-			end: {
-				line: line.number,
-				character: line.text.length
-			}
+			start: { line: line.number, character: 0 },
+			end: { line: line.number, character: line.text.length }
 		};
 	}
 
-	private createRangeFromLines(
-		start: GDCSourceLine,
-		end: GDCSourceLine
-	): GDCSyntaxRange {
+	private createRangeFromLines(start: GDCSourceLine, end: GDCSourceLine): GDCSyntaxRange {
 		return {
-			start: {
-				line: start.number,
-				character: 0
-			},
-			end: {
-				line: end.number,
-				character: end.text.length
-			}
+			start: { line: start.number, character: 0 },
+			end: { line: end.number, character: end.text.length }
 		};
 	}
 
-	private createFileRange(
-		document: GDCDocument
-	): GDCSyntaxRange {
-		const lastLine = document.lines[
-			Math.max(0, document.lineCount - 1)
-		];
-
+	private createFileRange(document: GDCDocument): GDCSyntaxRange {
+		const lastLine = document.lines[Math.max(0, document.lineCount - 1)];
 		return {
 			start: { line: 0, character: 0 },
-			end: {
-				line: lastLine?.number ?? 0,
-				character: lastLine?.text.length ?? 0
-			}
+			end: { line: lastLine?.number ?? 0, character: lastLine?.text.length ?? 0 }
 		};
 	}
 
-
-	// Diagnostics.
-
-	private report(
-		message: string,
-		line: GDCSourceLine
-	): void {
+	private report(message: string, line: GDCSourceLine): void {
 		this.diagnostics.push({
 			message,
 			line: line.number,
