@@ -112,6 +112,10 @@ connection.onHover((params): Hover | null => {
 	const word = match[0];
 
 	const documentation: Record<string, string> = {
+		extends: "Declares one or more parent characters inherited by this character.",
+		as: "Overrides the speaker associated with a dialogue declaration.",
+		f: "Marks a duration in process frames.",
+		pf: "Marks a duration in physics frames.",
 		character: "Declares the default character for this GDC file.",
 		dialogue: "Declares a dialogue block.",
 		say: "Displays a line of dialogue.",
@@ -179,7 +183,7 @@ function isInsideDialogue(
 		const indentation = line.match(/^\t*/)?.[0].length ?? 0;
 		const content = line.trim();
 
-		if (/^dialogue\s+[A-Za-z_][A-Za-z0-9_]*\s*:/.test(content)) {
+		if (/^dialogue\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+as\s+(?:"[^"]*"|'[^']*'|[A-Za-z_][A-Za-z0-9_]*))?\s*:/.test(content)) {
 			insideDialogue = true;
 		}
 
@@ -224,16 +228,24 @@ connection.onCompletion((params): CompletionItem[] => {
 
 	// File-level suggestions.
 	if (!insideDialogue || indentation === 0) {
-		return [
-			createCompletion(
-				"character",
-				"Declares the default character for this file."
-			),
-			createCompletion(
-				"dialogue",
-				"Declares a new dialogue block."
-			)
-		];
+		const previousText = document.getText({
+			start: { line: 0, character: 0 },
+			end: { line: currentLine, character: 0 }
+		});
+		const hasExtends = /^\s*extends\s+/m.test(previousText);
+		const hasCharacter = /^\s*character\s+/m.test(previousText);
+		const suggestions: CompletionItem[] = [];
+
+		if (!hasExtends && !hasCharacter && previousText.trim().length === 0) {
+			suggestions.push(createCompletion("extends", "Declares parent characters for this character."));
+		}
+		if (!hasCharacter) {
+			suggestions.push(createCompletion("character", "Declares the default character for this file."));
+		} else {
+			suggestions.push(createCompletion("dialogue", "Declares a new dialogue block."));
+		}
+
+		return suggestions;
 	}
 
 	// Dialogue-level suggestions.
