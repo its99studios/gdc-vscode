@@ -16,6 +16,8 @@ import {
 	GDCSwitchSyntax
 } from "./gdc_syntax";
 
+export type GDCLanguageGeneration = "v1" | "v2";
+
 export interface GDCParserDiagnostic {
 	message: string;
 	line: number;
@@ -43,15 +45,17 @@ export class GDCParser {
 	private dialogues: GDCDialogueSyntax[] = [];
 	private parents: string[] = [];
 	private index = 0;
+	private languageGeneration: GDCLanguageGeneration = "v2";
 
 	private static readonly IDENTIFIER_PATTERN = "[A-Za-z_][A-Za-z0-9_]*";
 	private static readonly NUMBER_PATTERN = "[0-9]+(?:\\.[0-9]+)?";
 
-	static parse(source: string): GDCParseResult {
-		return new GDCParser().parseSource(source);
+	static parse(source: string, languageGeneration: GDCLanguageGeneration = "v2"): GDCParseResult {
+		return new GDCParser().parseSource(source, languageGeneration);
 	}
 
-	private parseSource(source: string): GDCParseResult {
+	private parseSource(source: string, languageGeneration: GDCLanguageGeneration): GDCParseResult {
+		this.languageGeneration = languageGeneration;
 		const document = new GDCDocument(source);
 		this.lines = document.significantLines;
 		this.diagnostics = [];
@@ -67,7 +71,12 @@ export class GDCParser {
 		}
 
 		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("extends ")) {
-			this.parseExtends();
+			if (this.languageGeneration === "v1") {
+				this.report("'extends' inheritance is only supported in GDC v2 (.gdc2) files.", this.currentLine()!);
+				this.index++;
+			} else {
+				this.parseExtends();
+			}
 		}
 
 		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("character ")) {
@@ -156,11 +165,350 @@ export class GDCParser {
 		if (declaration === undefined) return;
 
 		const content = this.removeComment(declaration.content).trim();
-		const match = content.match(new RegExp(
-			`^dialogue\\s+(${GDCParser.IDENTIFIER_PATTERN})(?:\\s+as\\s+("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|${GDCParser.IDENTIFIER_PATTERN}))?\\s*:$`
-		));
+		const dialoguePattern = this.languageGeneration === "v1"
+			? `^dialogue\\s+(${GDCParser.IDENTIFIER_PATTERN})\\s*:import { GDCDocument, GDCSourceLine } from "./gdc_document";
+import {
+	GDCSyntaxRange,
+	GDCWaitUnit,
+	GDCFileSyntax,
+	GDCCharacterSyntax,
+	GDCDialogueSyntax,
+	GDCInstructionSyntax,
+	GDCSaySyntax,
+	GDCSpeakerSyntax,
+	GDCWaitSyntax,
+	GDCEventSyntax,
+	GDCChoiceSyntax,
+	GDCChoiceOptionSyntax,
+	GDCEndSyntax,
+	GDCSwitchSyntax
+} from "./gdc_syntax";
+
+export type GDCLanguageGeneration = "v1" | "v2";
+
+export interface GDCParserDiagnostic {
+	message: string;
+	line: number;
+	character: number;
+}
+
+export class GDCParseResult {
+	readonly syntax: GDCFileSyntax;
+	readonly diagnostics: GDCParserDiagnostic[];
+
+	constructor(syntax: GDCFileSyntax, diagnostics: GDCParserDiagnostic[]) {
+		this.syntax = syntax;
+		this.diagnostics = diagnostics;
+	}
+
+	get successful(): boolean {
+		return this.diagnostics.length === 0;
+	}
+}
+
+export class GDCParser {
+	private lines: GDCSourceLine[] = [];
+	private diagnostics: GDCParserDiagnostic[] = [];
+	private character: GDCCharacterSyntax | null = null;
+	private dialogues: GDCDialogueSyntax[] = [];
+	private parents: string[] = [];
+	private index = 0;
+	private languageGeneration: GDCLanguageGeneration = "v2";
+
+	private static readonly IDENTIFIER_PATTERN = "[A-Za-z_][A-Za-z0-9_]*";
+	private static readonly NUMBER_PATTERN = "[0-9]+(?:\\.[0-9]+)?";
+
+	static parse(source: string, languageGeneration: GDCLanguageGeneration = "v2"): GDCParseResult {
+		return new GDCParser().parseSource(source, languageGeneration);
+	}
+
+	private parseSource(source: string, languageGeneration: GDCLanguageGeneration): GDCParseResult {
+		this.languageGeneration = languageGeneration;
+		const document = new GDCDocument(source);
+		this.lines = document.significantLines;
+		this.diagnostics = [];
+		this.character = null;
+		this.dialogues = [];
+		this.parents = [];
+		this.index = 0;
+
+		for (const line of this.lines) {
+			if (line.hasSpaceIndentation) {
+				this.report("Indentation must use tabs, not spaces.", line);
+			}
+		}
+
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("extends ")) {
+			if (this.languageGeneration === "v1") {
+				this.report("'extends' inheritance is only supported in GDC v2 (.gdc2) files.", this.currentLine()!);
+				this.index++;
+			} else {
+				this.parseExtends();
+			}
+		}
+
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("character ")) {
+			this.parseCharacter();
+		} else {
+			const line = this.currentLine();
+			if (line !== undefined && !line.content.trim().startsWith("dialogue ")) {
+				this.report("A file must begin with a character declaration, optionally preceded by 'extends'.", line);
+			}
+		}
+
+		while (this.index < this.lines.length) {
+			const line = this.currentLine();
+			if (line === undefined) break;
+
+			if (line.indentationLevel !== 0) {
+				this.report("Unexpected indentation at the top level.", line);
+				this.index++;
+				continue;
+			}
+
+			if (line.content.trim().startsWith("dialogue ")) {
+				this.parseDialogue();
+				continue;
+			}
+
+			this.report("Expected a dialogue declaration.", line);
+			this.index++;
+		}
+
+		return new GDCParseResult(
+			new GDCFileSyntax(this.createFileRange(document), this.character, this.dialogues, this.parents),
+			this.diagnostics
+		);
+	}
+
+	private parseExtends(): void {
+		const line = this.currentLine();
+		if (line === undefined) return;
+
+		const content = this.removeComment(line.content).trim();
+		const match = content.match(new RegExp(`^extends\\s+(.+)$`));
 		if (match === null) {
-			this.report("Invalid dialogue declaration.", declaration);
+			this.report("'extends' must be followed by at least one character name.", line);
+			this.index++;
+			return;
+		}
+
+		const names = match[1].split(",");
+		for (const rawName of names) {
+			const name = rawName.trim();
+			if (!new RegExp(`^${GDCParser.IDENTIFIER_PATTERN}$`).test(name)) {
+				this.report(`Invalid parent character name '${name}'.`, line);
+				continue;
+			}
+			if (this.parents.includes(name)) {
+				this.report(`Parent character '${name}' is listed more than once.`, line);
+				continue;
+			}
+			this.parents.push(name);
+		}
+		this.index++;
+	}
+
+	private parseCharacter(): void {
+		const line = this.currentLine();
+		if (line === undefined) return;
+
+		const content = this.removeComment(line.content).trim();
+		const match = content.match(new RegExp(`^character\\s+(${GDCParser.IDENTIFIER_PATTERN})$`));
+		if (match === null) {
+			this.report("Invalid character declaration.", line);
+			this.index++;
+			return;
+		}
+
+		this.character = new GDCCharacterSyntax(this.createLineRange(line), match[1]);
+		if (this.parents.includes(match[1])) {
+			this.report(`Character '${match[1]}' cannot extend itself.`, line);
+		}
+		this.index++;
+	}
+
+	private parseDialogue(): void {
+		const declaration = this.currentLine();
+		if (declaration === undefined) return;
+
+		const content = this.removeComment(declaration.content).trim();
+		
+			: `^dialogue\\s+(${GDCParser.IDENTIFIER_PATTERN})(?:\\s+as\\s+("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|${GDCParser.IDENTIFIER_PATTERN}))?\\s*:import { GDCDocument, GDCSourceLine } from "./gdc_document";
+import {
+	GDCSyntaxRange,
+	GDCWaitUnit,
+	GDCFileSyntax,
+	GDCCharacterSyntax,
+	GDCDialogueSyntax,
+	GDCInstructionSyntax,
+	GDCSaySyntax,
+	GDCSpeakerSyntax,
+	GDCWaitSyntax,
+	GDCEventSyntax,
+	GDCChoiceSyntax,
+	GDCChoiceOptionSyntax,
+	GDCEndSyntax,
+	GDCSwitchSyntax
+} from "./gdc_syntax";
+
+export type GDCLanguageGeneration = "v1" | "v2";
+
+export interface GDCParserDiagnostic {
+	message: string;
+	line: number;
+	character: number;
+}
+
+export class GDCParseResult {
+	readonly syntax: GDCFileSyntax;
+	readonly diagnostics: GDCParserDiagnostic[];
+
+	constructor(syntax: GDCFileSyntax, diagnostics: GDCParserDiagnostic[]) {
+		this.syntax = syntax;
+		this.diagnostics = diagnostics;
+	}
+
+	get successful(): boolean {
+		return this.diagnostics.length === 0;
+	}
+}
+
+export class GDCParser {
+	private lines: GDCSourceLine[] = [];
+	private diagnostics: GDCParserDiagnostic[] = [];
+	private character: GDCCharacterSyntax | null = null;
+	private dialogues: GDCDialogueSyntax[] = [];
+	private parents: string[] = [];
+	private index = 0;
+	private languageGeneration: GDCLanguageGeneration = "v2";
+
+	private static readonly IDENTIFIER_PATTERN = "[A-Za-z_][A-Za-z0-9_]*";
+	private static readonly NUMBER_PATTERN = "[0-9]+(?:\\.[0-9]+)?";
+
+	static parse(source: string, languageGeneration: GDCLanguageGeneration = "v2"): GDCParseResult {
+		return new GDCParser().parseSource(source, languageGeneration);
+	}
+
+	private parseSource(source: string, languageGeneration: GDCLanguageGeneration): GDCParseResult {
+		this.languageGeneration = languageGeneration;
+		const document = new GDCDocument(source);
+		this.lines = document.significantLines;
+		this.diagnostics = [];
+		this.character = null;
+		this.dialogues = [];
+		this.parents = [];
+		this.index = 0;
+
+		for (const line of this.lines) {
+			if (line.hasSpaceIndentation) {
+				this.report("Indentation must use tabs, not spaces.", line);
+			}
+		}
+
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("extends ")) {
+			if (this.languageGeneration === "v1") {
+				this.report("'extends' inheritance is only supported in GDC v2 (.gdc2) files.", this.currentLine()!);
+				this.index++;
+			} else {
+				this.parseExtends();
+			}
+		}
+
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("character ")) {
+			this.parseCharacter();
+		} else {
+			const line = this.currentLine();
+			if (line !== undefined && !line.content.trim().startsWith("dialogue ")) {
+				this.report("A file must begin with a character declaration, optionally preceded by 'extends'.", line);
+			}
+		}
+
+		while (this.index < this.lines.length) {
+			const line = this.currentLine();
+			if (line === undefined) break;
+
+			if (line.indentationLevel !== 0) {
+				this.report("Unexpected indentation at the top level.", line);
+				this.index++;
+				continue;
+			}
+
+			if (line.content.trim().startsWith("dialogue ")) {
+				this.parseDialogue();
+				continue;
+			}
+
+			this.report("Expected a dialogue declaration.", line);
+			this.index++;
+		}
+
+		return new GDCParseResult(
+			new GDCFileSyntax(this.createFileRange(document), this.character, this.dialogues, this.parents),
+			this.diagnostics
+		);
+	}
+
+	private parseExtends(): void {
+		const line = this.currentLine();
+		if (line === undefined) return;
+
+		const content = this.removeComment(line.content).trim();
+		const match = content.match(new RegExp(`^extends\\s+(.+)$`));
+		if (match === null) {
+			this.report("'extends' must be followed by at least one character name.", line);
+			this.index++;
+			return;
+		}
+
+		const names = match[1].split(",");
+		for (const rawName of names) {
+			const name = rawName.trim();
+			if (!new RegExp(`^${GDCParser.IDENTIFIER_PATTERN}$`).test(name)) {
+				this.report(`Invalid parent character name '${name}'.`, line);
+				continue;
+			}
+			if (this.parents.includes(name)) {
+				this.report(`Parent character '${name}' is listed more than once.`, line);
+				continue;
+			}
+			this.parents.push(name);
+		}
+		this.index++;
+	}
+
+	private parseCharacter(): void {
+		const line = this.currentLine();
+		if (line === undefined) return;
+
+		const content = this.removeComment(line.content).trim();
+		const match = content.match(new RegExp(`^character\\s+(${GDCParser.IDENTIFIER_PATTERN})$`));
+		if (match === null) {
+			this.report("Invalid character declaration.", line);
+			this.index++;
+			return;
+		}
+
+		this.character = new GDCCharacterSyntax(this.createLineRange(line), match[1]);
+		if (this.parents.includes(match[1])) {
+			this.report(`Character '${match[1]}' cannot extend itself.`, line);
+		}
+		this.index++;
+	}
+
+	private parseDialogue(): void {
+		const declaration = this.currentLine();
+		if (declaration === undefined) return;
+
+		const content = this.removeComment(declaration.content).trim();
+		;
+		const match = content.match(new RegExp(dialoguePattern));
+		if (match === null) {
+			if (this.languageGeneration === "v1" && /^dialogue\\s+.+\\s+as\\s+.+:$/.test(content)) {
+				this.report("Dialogue speaker overrides using 'as' are only supported in GDC v2 (.gdc2) files.", declaration);
+			} else {
+				this.report("Invalid dialogue declaration.", declaration);
+			}
 			this.index++;
 			return;
 		}
@@ -365,6 +713,10 @@ export class GDCParser {
 
 	private parseWaitUnit(suffix: string | undefined, line: GDCSourceLine, instruction: string): GDCWaitUnit | null {
 		if (suffix === undefined) return "seconds";
+		if (this.languageGeneration === "v1" && (suffix === "f" || suffix === "pf")) {
+			this.report("Frame-based durations are only supported in GDC v2 (.gdc2) files.", line);
+			return null;
+		}
 		if (suffix === "f") return "frames";
 		if (suffix === "pf") return "physics_frames";
 		this.report(`Supported ${instruction} suffixes are 'f' for process frames and 'pf' for physics frames.`, line);
