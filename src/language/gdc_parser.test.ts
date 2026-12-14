@@ -143,7 +143,7 @@ dialogue follow_up:
 
 test("parses legacy GDC v1 .ngdc files", () => {
 	const result = GDCV1Parser.parse(validV1Source);
-	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\\n"));
+	assert.equal(result.successful, true, result.diagnostics.map(d => d.message).join("\n"));
 	assert.equal(result.syntax.character?.identifier, "ExampleGuy");
 	assert.equal(result.syntax.dialogues.length, 2);
 	assert.ok(result.syntax.dialogues[0].instructions.some(instruction => instruction instanceof GDCChoiceSyntax));
@@ -175,4 +175,13 @@ dialogue intro:
 	end
 `);
 	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("Unknown instruction")));
+});
+
+test("the analyzer selects the v1 parser for legacy documents", () => {
+	const diagnostics = GDCAnalyzer.analyze(validV1Source, "v1");
+	assert.equal(
+		diagnostics.some(diagnostic => diagnostic.severity === "error"),
+		false,
+		diagnostics.map(diagnostic => diagnostic.message).join("\\n")
+	);
 });
