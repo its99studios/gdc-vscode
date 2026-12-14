@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { GDCParser } from "./gdc_parser";
+import { GDCAnalyzer } from "./gdc_analyzer";
 import {
 	GDCChoiceSyntax,
 	GDCEndSyntax,
@@ -95,14 +96,21 @@ test("rejects spaces used for indentation", () => {
 });
 
 test("rejects duplicate and self-referential parents", () => {
-	const result = GDCParser.parse(`extends Hero, Parent, Parent
+	const result = GDCParser.parse(`extends Parent, Parent
 character Hero
 dialogue intro:
 	say "Hello"
 	end
 `);
 	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("listed more than once")));
-	assert.ok(result.diagnostics.some(diagnostic => diagnostic.message.includes("cannot extend itself")));
+
+	const semanticDiagnostics = GDCAnalyzer.analyze(`extends Hero
+character Hero
+dialogue intro:
+	say "Hello"
+	end
+`);
+	assert.ok(semanticDiagnostics.some(diagnostic => diagnostic.message.includes("cannot extend itself")));
 });
 
 test("requires a dialogue-level end instruction", () => {
