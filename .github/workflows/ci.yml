@@ -33,3 +33,15 @@ jobs:
 
       - name: Compile and run parser tests
         run: npm test
+
+      - name: Package VS Code extension
+        run: npx --yes @vscode/vsce package --out gdc-vscode-ci.vsix
+
+      - name: Verify VSIX contents
+        run: |
+          unzip -Z1 gdc-vscode-ci.vsix | grep -q '^extension/out/server.js
+          unzip -Z1 gdc-vscode-ci.vsix | grep -q '^extension/node_modules/vscode-languageclient/'
+          if unzip -Z1 gdc-vscode-ci.vsix | grep -q 'extension/out/language/gdc_parser.test.js'; then
+            echo "Parser tests must not ship in the VSIX."
+            exit 1
+          fi
