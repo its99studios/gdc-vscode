@@ -66,11 +66,11 @@ export class GDCParser {
 			}
 		}
 
-		if (this.currentLine()?.content.trim().startsWith("extends ")) {
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("extends ")) {
 			this.parseExtends();
 		}
 
-		if (this.currentLine()?.content.trim().startsWith("character ")) {
+		if (this.currentLine()?.indentationLevel === 0 && this.currentLine()?.content.trim().startsWith("character ")) {
 			this.parseCharacter();
 		} else {
 			const line = this.currentLine();
@@ -179,7 +179,8 @@ export class GDCParser {
 		if (topLevelEnd < 0) {
 			this.report(`Dialogue '${identifier}' is missing its 'end' instruction.`, declaration);
 		} else if (topLevelEnd !== instructions.length - 1) {
-			this.report("'end' must be the final instruction in a dialogue.", instructions[topLevelEnd].range.start.line === undefined ? declaration : this.lines.find(line => line.number === instructions[topLevelEnd].range.start.line) ?? declaration);
+			const endLine = this.lines.find(line => line.number === instructions[topLevelEnd].range.start.line) ?? declaration;
+			this.report("'end' must be the final instruction in a dialogue.", endLine);
 		}
 
 		this.dialogues.push(new GDCDialogueSyntax(
