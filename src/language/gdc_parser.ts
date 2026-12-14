@@ -345,7 +345,7 @@ export class GDCParser {
 
 	private parseChoiceLabel(line: GDCSourceLine): string | null {
 		const content = this.removeComment(line.content).trim();
-		const match = content.match(/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\\s*:\s*$/);
+		const match = content.match(/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*:\s*$/);
 		if (match === null) {
 			this.report("Expected a quoted choice option followed by ':'.", line);
 			return null;
