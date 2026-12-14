@@ -15,7 +15,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		debug: { module: serverModule, transport: TransportKind.ipc }
 	};
 	const clientOptions: LanguageClientOptions = {
-		documentSelector: [{ scheme: "file", language: "gdc" }]
+		documentSelector: [
+			{ scheme: "file", language: "gdc" },
+			{ scheme: "file", language: "gdc-v1" }
+		]
 	};
 
 	client = new LanguageClient(
