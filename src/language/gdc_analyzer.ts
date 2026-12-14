@@ -1,6 +1,4 @@
 import { GDCParser } from "./gdc_parser";
-import { GDCV1Parser } from "./gdc_v1_parser";
-import { GDCLanguageGeneration } from "./gdc_language_generation";
 import {
 	GDCFileSyntax,
 	GDCDialogueSyntax,
@@ -12,8 +10,8 @@ import {
 import { GDCDiagnostic } from "./gdc_diagnostic";
 
 export class GDCAnalyzer {
-	static analyze(source: string, languageGeneration: GDCLanguageGeneration = "v2"): GDCDiagnostic[] {
-		const result = languageGeneration === "v1" ? GDCV1Parser.parse(source) : GDCParser.parse(source);
+	static analyze(source: string): GDCDiagnostic[] {
+		const result = GDCParser.parse(source);
 		const diagnostics: GDCDiagnostic[] = result.diagnostics.map(diagnostic => ({
 			message: diagnostic.message,
 			severity: "error" as const,
